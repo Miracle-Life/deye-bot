@@ -142,6 +142,7 @@ export function createBot(cfg: Config, repo: Repo, poller: Poller, ops: BotOps):
       lastOutageStartTs: last?.start ?? null,
       nowMs: Date.now(),
       staleAfterMs: cfg.staleAfterMin * 60_000,
+      seenAtMs: poller.seenAt,
       limits: ops.batteryLimits(),
     };
   }

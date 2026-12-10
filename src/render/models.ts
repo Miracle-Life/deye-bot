@@ -7,6 +7,7 @@ import type { Schedule } from '../schedule/model.js';
 import type { Config } from '../config.js';
 import type { Interval, Reading } from '../deye/types.js';
 import { runtimeHours, timeToFullMin } from '../domain/forecast.js';
+import { dataStale } from '../domain/detector.js';
 import type { EnergyDay, MonthSummary, Tariff } from '../domain/energy.js';
 import type { Segment, Summary } from '../domain/stats.js';
 import {
@@ -307,7 +308,7 @@ export function panelModel(c: PanelCtx, cfg: Config, t: Dict): PanelModel {
         ? { kind: 'on', label: k.statusOn }
         : { kind: 'unknown', label: k.statusUnknown };
 
-  const stale = !r ? k.noDataYet : c.nowMs - r.ts > c.staleAfterMs ? k.staleSince(fmtTime(r.ts, z)) : null;
+  const stale = !r ? k.noDataYet : dataStale(r.ts, c.nowMs, c.staleAfterMs, c.seenAtMs) ? k.staleSince(fmtTime(r.ts, z)) : null;
 
   let flow: PanelModel['flow'] = null;
   let eta: PanelModel['eta'] = null;

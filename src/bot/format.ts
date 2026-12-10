@@ -2,7 +2,7 @@ import { DateTime } from 'luxon';
 import type { InlineKeyboard } from 'grammy';
 import type { Config } from '../config.js';
 import type { BatteryLimits, Interval, Reading } from '../deye/types.js';
-import type { DetectorEvent } from '../domain/detector.js';
+import { dataStale, type DetectorEvent } from '../domain/detector.js';
 import { runtimeHours, timeToFullMin } from '../domain/forecast.js';
 import type { GridSample } from '../domain/grid.js';
 import { batteryLoad, batteryScaleW, batteryV, gridLoad, MIN_SHOWN_W, runtimeDrainW, toppingUp } from '../domain/load.js';
@@ -28,6 +28,7 @@ export interface PanelCtx {
   lastOutageStartTs?: number | null; // start of that last outage (caption: "was off 3 h")
   nowMs: number;
   staleAfterMs: number;
+  seenAtMs?: number | null; // when the last new frame arrived: a late but alive cloud is not "no data"
   limits: BatteryLimits | null; // inverter settings; null until read
   // null/absent: no address or no data yet. dischargeW: 15-min average (a kettle must not flip the verdict).
   schedule?: { state: TileState; stale: boolean; fetchedAt: number; dischargeW?: number | null } | null;
@@ -169,7 +170,7 @@ export function renderEvent(e: DetectorEvent, cfg: Config, t: Dict): Msg {
 function freshness(c: PanelCtx, z: string, t: Dict): { stale: boolean; line: string } {
   if (!c.reading) return { stale: true, line: `<i>${t.panel.noDataYet}</i>` };
   const age = c.nowMs - c.reading.ts;
-  if (age > c.staleAfterMs) return { stale: true, line: `<i>${t.panel.lastDataAt(time(c.reading.ts, z))}</i>` };
+  if (dataStale(c.reading.ts, c.nowMs, c.staleAfterMs, c.seenAtMs)) return { stale: true, line: `<i>${t.panel.lastDataAt(time(c.reading.ts, z))}</i>` };
   return { stale: false, line: `<i>${t.panel.updatedAgo(Math.max(0, Math.round(age / MIN)))}</i>` };
 }
 

@@ -24,6 +24,8 @@ export class Poller {
   nextPollAt: number | null = null;
   /** Error of the last poll, null after a success. */
   lastError: string | null = null;
+  /** When the last new frame arrived (null until one does this run). */
+  seenAt: number | null = null;
   private timing: PollTiming = DEFAULT_TIMING;
   private timer: NodeJS.Timeout | null = null;
   private retentionTimer: NodeJS.Timeout | null = null;
@@ -149,11 +151,12 @@ export class Poller {
       const isNew = this.db(() => this.repo.upsertReading(r), prevTs === null || r.ts > prevTs);
       if (isNew) {
         fresh = r;
+        this.seenAt = Date.now();
         if (prevTs !== null && r.ts > prevTs) this.timing = updateTiming(this.timing, prevTs, r.ts, Date.now());
         events.push(...this.process(r, Date.now(), true));
       }
     }
-    const tick = stepTick(this.state, Date.now(), this.dcfg);
+    const tick = stepTick(this.state, Date.now(), this.dcfg, this.seenAt);
     this.state = tick.state;
     events.push(...tick.events);
     this.db(() => this.repo.saveState(this.state), undefined);

@@ -150,8 +150,17 @@ function finishBattery(s: DetectorState, r: Reading, cfg: DetectorConfig, events
   return { state: s, events };
 }
 
-export function stepTick(prev: DetectorState, nowMs: number, cfg: DetectorConfig): Step {
-  if (prev.stale || prev.lastTs === null || nowMs - prev.lastTs <= cfg.staleMs) return { state: prev, events: [] };
+/**
+ * Old data counts as missing only if Deye also sent nothing new for that long:
+ * a slow cloud (frames 13 min late) still delivers, it is not silent.
+ */
+export function dataStale(lastTs: number, nowMs: number, staleMs: number, seenAtMs: number | null = null): boolean {
+  return nowMs - lastTs > staleMs && (seenAtMs === null || nowMs - seenAtMs > staleMs);
+}
+
+/** `seenAtMs`: when the last new frame arrived (live polling only). */
+export function stepTick(prev: DetectorState, nowMs: number, cfg: DetectorConfig, seenAtMs: number | null = null): Step {
+  if (prev.stale || prev.lastTs === null || !dataStale(prev.lastTs, nowMs, cfg.staleMs, seenAtMs)) return { state: prev, events: [] };
   return {
     state: { ...prev, stale: true, staleSinceTs: prev.lastTs },
     events: [{ type: 'data_stale', sinceTs: prev.lastTs }],

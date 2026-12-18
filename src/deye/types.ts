@@ -33,6 +33,8 @@ export interface Interval {
 }
 
 export interface DataSource {
+  /** Every `latest()` is a new reading (local Modbus), not the cloud's next logger frame. */
+  readonly realtime?: boolean;
   latest(): Promise<Reading>;
   history(fromMs: number, toMs: number): Promise<Reading[]>; // [] if unsupported
   alerts?(fromMs: number, toMs: number): Promise<DeyeAlert[]>;

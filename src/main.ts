@@ -8,6 +8,7 @@ import { esc, eventMsg } from './bot/format.js';
 import { loadConfig } from './config.js';
 import { OfficialDeyeSource } from './deye/official.js';
 import type { DataSource } from './deye/types.js';
+import { LocalDeyeSource } from './deye/local.js';
 import { UnofficialDeyeSource } from './deye/unofficial.js';
 import { isQuietHour } from './domain/ops.js';
 import { errInfo, log, setErrorSink } from './log.js';
@@ -47,7 +48,8 @@ async function main(): Promise<void> {
     log.error('startup DB write failed', errInfo(e));
   }
 
-  const src: DataSource = cfg.deyeSource === 'unofficial' ? new UnofficialDeyeSource(cfg) : new OfficialDeyeSource(cfg);
+  const cloud: DataSource = cfg.deyeSource === 'unofficial' ? new UnofficialDeyeSource(cfg) : new OfficialDeyeSource(cfg);
+  const src: DataSource = cfg.modbusHost ? new LocalDeyeSource({ host: cfg.modbusHost, port: cfg.modbusPort, unit: cfg.modbusUnit }, cloud) : cloud;
 
   // Bot, poller and monitor reference each other; wire via late binding.
   let send: Send | null = null;
@@ -165,7 +167,7 @@ async function main(): Promise<void> {
       return energy.warm();
     })
     .catch((e) => log.error('poller start failed', errInfo(e)));
-  log.info('bot starting', { source: cfg.deyeSource });
+  log.info('bot starting', { source: cfg.deyeSource, modbus: cfg.modbusHost ? `${cfg.modbusHost}:${cfg.modbusPort}` : 'off' });
 
   // grammY's own retry backs off up to 20 min when Telegram is unreachable at boot; retry faster.
   for (;;) {

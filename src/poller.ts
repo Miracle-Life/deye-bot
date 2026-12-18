@@ -11,6 +11,8 @@ import type { Repo } from './storage/repo.js';
 const DAY = 86_400_000;
 const RETENTION_MS = 90 * DAY;
 const MANUAL_MIN_GAP_MS = 20_000;
+// Live (Modbus) readings come every few seconds: the DB keeps one row a minute, the newest one moving forward.
+const LIVE_ROW_MS = 60_000;
 
 /** `replayed`: found by the backfill after the bot was down, not seen live. */
 export type Notify = (e: DetectorEvent, replayed: boolean) => Promise<void>;
@@ -32,6 +34,8 @@ export class Poller {
   private failures = 0;
   private lastPollAt = 0;
   private running: Promise<void> | null = null;
+  /** Row the live readings currently overwrite (realtime source only). */
+  private liveRow: { startTs: number; ts: number } | null = null;
 
   constructor(
     private src: DataSource,
@@ -45,7 +49,7 @@ export class Poller {
   // Read live: thresholds can change from the settings menu.
   private get dcfg(): DetectorConfig {
     const c = this.cfg;
-    return { offV: c.gridOffVolts, okV: c.gridOkVolts, staleMs: c.staleAfterMin * 60_000, thresholds: c.batteryThresholds };
+    return { offV: c.gridOffVolts, okV: c.gridOkVolts, staleMs: c.staleAfterMin * 60_000, thresholds: c.batteryThresholds, confirmAll: !!this.src.realtime };
   }
 
   async start(): Promise<void> {
@@ -107,22 +111,28 @@ export class Poller {
   }
 
   get framePeriodMs(): number {
-    return this.timing.periodMs;
+    return this.src.realtime ? this.localPollMs : this.timing.periodMs;
   }
 
   get lagMs(): number {
-    return this.timing.lagMs;
+    return this.src.realtime ? 0 : this.timing.lagMs;
   }
 
   /** When the next logger frame should become visible in the cloud. */
   nextFrameAt(): number | null {
     const t = this.state.lastTs;
-    return t === null ? null : t + this.timing.periodMs + this.timing.lagMs;
+    return t === null ? null : t + this.framePeriodMs + this.lagMs;
+  }
+
+  private get localPollMs(): number {
+    return this.cfg.localPollSec * 1000;
   }
 
   private schedule(): void {
     if (this.timer) clearTimeout(this.timer);
-    const delay = nextPollDelay(Date.now(), this.state.lastTs, this.timing, this.cfg.pollIntervalSec * 1000, this.failures);
+    const delay = this.src.realtime
+      ? nextPollDelay(Date.now(), null, this.timing, this.localPollMs, this.failures)
+      : nextPollDelay(Date.now(), this.state.lastTs, this.timing, this.cfg.pollIntervalSec * 1000, this.failures);
     this.nextPollAt = Date.now() + delay;
     this.timer = setTimeout(() => void this.pollNow(true), delay);
   }
@@ -148,12 +158,14 @@ export class Poller {
     if (r) {
       const prevTs = this.state.lastTs;
       // A failing DB (disk full, read-only volume) must not stop outage alerts.
-      const isNew = this.db(() => this.repo.upsertReading(r), prevTs === null || r.ts > prevTs);
-      if (isNew) {
-        fresh = r;
+      const stored = this.src.realtime ? this.storeLive(r, prevTs) : this.db(() => this.repo.upsertReading(r), prevTs === null || r.ts > prevTs) ? 'row' : null;
+      if (stored) {
         this.seenAt = Date.now();
-        if (prevTs !== null && r.ts > prevTs) this.timing = updateTiming(this.timing, prevTs, r.ts, Date.now());
-        events.push(...this.process(r, Date.now(), true));
+        if (!this.src.realtime && prevTs !== null && r.ts > prevTs) this.timing = updateTiming(this.timing, prevTs, r.ts, Date.now());
+        const found = this.process(r, Date.now(), true);
+        events.push(...found);
+        // Watches and open panels follow live data once a minute, or at once on an event.
+        if (stored === 'row' || found.length) fresh = r;
       }
     }
     const tick = stepTick(this.state, Date.now(), this.dcfg, this.seenAt);
@@ -168,6 +180,19 @@ export class Poller {
       }
     }
     if (fresh) void this.onFresh?.(fresh).catch((err) => log.error('onFresh failed', errInfo(err)));
+  }
+
+  /** Stores a live reading: a new row once a minute, otherwise it overwrites the newest one. Null if not newer. */
+  private storeLive(r: Reading, prevTs: number | null): 'row' | 'moved' | null {
+    if (prevTs !== null && r.ts <= prevTs) return null; // e.g. the cloud's older frame while Modbus is down
+    const tail = this.liveRow;
+    if (tail && r.ts - tail.startTs < LIVE_ROW_MS && this.db(() => this.repo.moveReading(tail.ts, r), false)) {
+      tail.ts = r.ts;
+      return 'moved';
+    }
+    this.db(() => this.repo.upsertReading(r), true);
+    this.liveRow = { startTs: r.ts, ts: r.ts };
+    return 'row';
   }
 
   /** Runs one reading through the detector and persists its DB effects; returns events to notify. */

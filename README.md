@@ -52,7 +52,7 @@
 | 🛠 **Owner tools** | Bot status, restart, user list, and alerts about Deye cloud problems, overheating, inverter faults and bot errors. |
 
 > [!NOTE]
-> The bot only **reads** Deye Cloud. It never sends commands to the inverter.
+> The bot only **reads** Deye Cloud (and, with local Modbus on, the logger). It never sends commands to the inverter.
 
 ## Screens
 
@@ -147,6 +147,19 @@ Settings marked **⚙️** are only *defaults*: the owner can change them later 
 | `DEYE_PASSWORD` | ✅ | — | Deye Cloud account password. |
 | `DEYE_STATION_ID` | | auto | Station to watch. Leave empty to pick the account's station automatically. |
 | `DEYE_DEVICE_SN` | | auto | Inverter serial number. Leave empty to detect it automatically. |
+
+### Local Modbus (optional)
+
+Deye Cloud shows a new frame every 3–5 minutes, sometimes 10+ minutes late. Loggers with firmware `DYDA_WiBLE_1.7.2` or later can also answer **Modbus TCP** on the home network: open the logger's web page → **Network Settings → Link2**: Enable, protocol `Modbus Tcp`, mode `Default`, Confirm (the logger restarts). Leave Link1 (Deye MQTTS) as it is, or the cloud stops getting data.
+
+With `DEYE_MODBUS_HOST` set, live readings come from the logger every `LOCAL_POLL_SEC` seconds and an outage is announced within about 20 seconds. History, statistics, inverter faults and battery settings still come from Deye Cloud, and so do live readings while the logger doesn't answer (the owner is told). The bot only reads registers (function 3), but Modbus TCP itself has no password: anyone on that network can change inverter settings through it, so keep the logger on a network for trusted devices and give it a fixed IP in the router.
+
+| Variable | Default | What it is |
+|---|---|---|
+| `DEYE_MODBUS_HOST` | empty (off) | Logger IP on the home network. |
+| `DEYE_MODBUS_PORT` | `502` | Modbus TCP port. |
+| `DEYE_MODBUS_UNIT` | `1` | Inverter's Modbus address. |
+| `LOCAL_POLL_SEC` | `10` | How often to read the logger, **5–60** s. A grid change is confirmed by two readings in a row; the DB keeps one reading a minute. |
 
 ### Polling and grid detection
 
@@ -292,7 +305,7 @@ npm run readme-assets  # re-render the README images in docs/readme/ from the re
 
 | Path | What's there |
 |---|---|
-| `src/deye/` | Deye Cloud clients (official OpenAPI and the app API) |
+| `src/deye/` | Deye Cloud clients (official OpenAPI and the app API) and the local Modbus TCP source |
 | `src/domain/` | Grid state, statistics, forecasts, load, energy |
 | `src/schedule/` | YASNO outage schedule: API, model, reminders |
 | `src/render/` | Card models and SVG templates → PNG via resvg |

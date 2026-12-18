@@ -71,6 +71,12 @@ export class Repo {
     return !existed;
   }
 
+  /** Replaces the row at `fromTs` with a newer reading; false if that row is gone. */
+  moveReading(fromTs: number, r: Reading): boolean {
+    const res = this.db.prepare('UPDATE readings SET ts = ?, json = ? WHERE ts = ?').run(r.ts, JSON.stringify(r), fromTs);
+    return Number(res.changes) > 0;
+  }
+
   latestReading(): Reading | null {
     const row = this.db.prepare('SELECT json FROM readings ORDER BY ts DESC LIMIT 1').get() as Row | undefined;
     return row ? (JSON.parse(row.json) as Reading) : null;

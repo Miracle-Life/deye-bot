@@ -385,7 +385,8 @@ export function panelModel(c: PanelCtx, cfg: Config, t: Dict): PanelModel {
 
   return {
     status,
-    time: r ? k.measured(fmtTime(r.ts, z)) : null,
+    // Seconds: with local Modbus a reading is seconds old, minutes alone would look stuck.
+    time: r ? k.measured(DateTime.fromMillis(r.ts, { zone: z }).toFormat('HH:mm:ss')) : null,
     stale,
     soc: r?.soc ?? null,
     socKwh: r?.soc != null ? `${((r.soc / 100) * cap(r, cfg)).toFixed(1)} ${t.units.kwh}` : null,

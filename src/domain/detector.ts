@@ -6,6 +6,8 @@ export interface DetectorConfig {
   okV: number;
   staleMs: number;
   thresholds: number[];
+  /** Every grid change needs a second sample (readings seconds apart: one glitch must not alert). */
+  confirmAll?: boolean;
 }
 
 export interface DetectorState {
@@ -86,7 +88,7 @@ export function stepReading(prev: DetectorState, r: Reading, cfg: DetectorConfig
 
     if (sample.state !== s.grid) {
       const confirms = s.pending?.state === sample.state;
-      if (sample.ambiguous && !confirms) {
+      if ((sample.ambiguous || cfg.confirmAll) && !confirms) {
         s.pending = { state: sample.state, ts: r.ts, approxFromTs: gapped ? prevTs : null };
       } else {
         const ts = confirms ? s.pending!.ts : r.ts;

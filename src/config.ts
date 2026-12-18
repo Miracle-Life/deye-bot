@@ -9,6 +9,10 @@ export interface Config {
   deyePassword: string;
   deyeStationId: string | null;
   deyeDeviceSn: string | null;
+  modbusHost: string | null; // logger on the LAN: live data over Modbus TCP; off when empty
+  modbusPort: number;
+  modbusUnit: number;
+  localPollSec: number; // poll pace while Modbus is on
   telegramToken: string;
   adminTelegramId: number;
   pollIntervalSec: number;
@@ -80,6 +84,10 @@ export function loadConfig(env: Env): Config {
   if (gridChargeA < 10 || gridChargeA > 300) throw new Error('Config: GRID_CHARGE_A must be 10..300');
   const batteryLoadMaxKw = num(env, 'BATTERY_LOAD_MAX_KW', 7);
   if (batteryLoadMaxKw < 1 || batteryLoadMaxKw > 20) throw new Error('Config: BATTERY_LOAD_MAX_KW must be 1..20');
+  const localPollSec = num(env, 'LOCAL_POLL_SEC', 10);
+  if (localPollSec < 5 || localPollSec > 60) throw new Error('Config: LOCAL_POLL_SEC must be 5..60');
+  const modbusUnit = num(env, 'DEYE_MODBUS_UNIT', 1);
+  if (!Number.isInteger(modbusUnit) || modbusUnit < 0 || modbusUnit > 255) throw new Error('Config: DEYE_MODBUS_UNIT must be 0..255');
   const watchdogUrl = str(env, 'WATCHDOG_URL');
   // The beat carries the shared secret in a header.
   if (watchdogUrl && !watchdogUrl.startsWith('https://')) throw new Error('Config: WATCHDOG_URL must be https://');
@@ -93,6 +101,10 @@ export function loadConfig(env: Env): Config {
     deyePassword: str(env, 'DEYE_PASSWORD')!,
     deyeStationId: str(env, 'DEYE_STATION_ID'),
     deyeDeviceSn: str(env, 'DEYE_DEVICE_SN'),
+    modbusHost: str(env, 'DEYE_MODBUS_HOST'),
+    modbusPort: num(env, 'DEYE_MODBUS_PORT', 502),
+    modbusUnit,
+    localPollSec,
     telegramToken: str(env, 'TELEGRAM_TOKEN')!,
     adminTelegramId: num(env, 'ADMIN_TELEGRAM_ID', 0),
     pollIntervalSec,
